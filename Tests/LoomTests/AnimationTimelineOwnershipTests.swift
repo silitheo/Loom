@@ -24,7 +24,7 @@ final class AnimationTimelineOwnershipTests: XCTestCase {
     func testLayersThatNeverChangeAreMadeAndDroppedOnAnyThread() {
         let timeline = LoomAnimationTimeline()
         let moving = timeline.makeLayer()
-        timeline.commit(at: 0) { $0.set(moving, .positionX, to: 10, timing: linear) }
+        timeline.commit(at: 0, timing: linear) { $0.set(moving, .positionX, to: 10) }
         DispatchQueue.concurrentPerform(iterations: 2000) { step in
             let layer = timeline.makeLayer(.init(opacity: 0.25))
             if step % 2 == 0 { timeline.remove(layer) }
@@ -41,7 +41,7 @@ final class AnimationTimelineOwnershipTests: XCTestCase {
         do {
             let layer = timeline.makeLayer()
             kept = layer
-            timeline.commit(at: 0) { $0.set(layer, .positionX, to: 10, timing: linear) { finished.append($0) } }
+            timeline.commit(at: 0, timing: linear) { $0.set(layer, .positionX, to: 10) { finished.append($0) } }
         }
         XCTAssertNotNil(kept)
         timeline.advance(to: 0.5)
@@ -59,7 +59,7 @@ final class AnimationTimelineOwnershipTests: XCTestCase {
         var layer = timeline?.makeLayer()
         timeline?.commit(at: 0) { $0.set(layer!, .opacity, to: 0.5) }
         timeline = nil
-        XCTAssertEqual(layer?.model.opacity, 0.5)
+        XCTAssertEqual(layer?.presentation.opacity, 0.5)
         XCTAssertEqual(layer?.isAttached, false)
         layer = nil
         XCTAssertNil(layer)
@@ -72,7 +72,7 @@ final class AnimationTimelineOwnershipTests: XCTestCase {
         Thread.detachNewThread {
             let timeline = LoomAnimationTimeline()
             let layer = timeline.makeLayer()
-            timeline.commit(at: 0) { $0.set(layer, .positionX, to: 10, timing: linear) }
+            timeline.commit(at: 0, timing: linear) { $0.set(layer, .positionX, to: 10) }
             made = (timeline, layer)
             ready.signal()
         }

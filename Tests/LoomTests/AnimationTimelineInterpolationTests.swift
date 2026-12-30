@@ -8,9 +8,9 @@ final class AnimationTimelineInterpolationTests: XCTestCase {
         let timeline = LoomAnimationTimeline()
         let layer = timeline.makeLayer(.init(opacity: 0))
         let spring = LoomAnimationTiming(kind: .spring(mass: 1, stiffness: 25, damping: 6), duration: 2, delay: 0)
-        timeline.commit(at: 0) {
-            $0.set(layer, .positionX, to: 1, timing: spring)
-            $0.set(layer, .opacity, to: 1, timing: spring)
+        timeline.commit(at: 0, timing: spring) {
+            $0.set(layer, .positionX, to: 1)
+            $0.set(layer, .opacity, to: 1)
         }
         timeline.advance(to: .pi / 4)
         XCTAssertEqual(layer.presentation.positionX, 1.094780224842155, accuracy: 1e-12)
@@ -24,16 +24,16 @@ final class AnimationTimelineInterpolationTests: XCTestCase {
         let timeline = LoomAnimationTimeline()
         let layer = timeline.makeLayer()
         var results: [Bool] = []
-        timeline.commit(at: 0) { $0.set(layer, .positionX, to: 8, timing: linear) }
+        timeline.commit(at: 0, timing: linear) { $0.set(layer, .positionX, to: 8) }
         let invalid: [LoomAnimationTiming] = [
             .spring(response: 0.5, bounce: .infinity), .spring(response: .nan, bounce: 0),
             .spring(response: 0.5, bounce: 0, delay: -.infinity)
         ]
         for timing in invalid {
-            timeline.commit(at: 0.25) {
-                $0.set(layer, .positionX, to: 9, timing: timing) { results.append($0) }
+            timeline.commit(at: 0.25, timing: timing) {
+                $0.set(layer, .positionX, to: 9) { results.append($0) }
             }
-            XCTAssertEqual(layer.model.positionX, 8)
+            XCTAssertTrue(timeline.hasAnimations)
             XCTAssertEqual(layer.presentation.positionX, 2)
         }
         XCTAssertEqual(results, [false, false, false])

@@ -113,9 +113,14 @@ fn a_commit_keeps_the_last_write_of_each_property_and_shows_one_batch() {
         set(first, Property::Opacity, 0.25, None, None),
         set(first, Property::PositionX, 12.0, None, None),
     ];
+    assert_eq!(target(&timeline, first), LayerState::default());
+    assert!(out.updates.is_empty());
     timeline.commit(0.0, &changes, &mut out);
     assert_eq!(out.completions, [Completion { token: 1, finished: false }]);
     assert_eq!(out.updates.len(), 3);
+    for update in &out.updates {
+        assert_eq!(timeline.presentation(update.layer, update.property), Some(update.value));
+    }
     let values = |layer: LayerId, property: Property| {
         let matching = out.updates.iter().filter(|update| update.layer == layer && update.property == property);
         matching.map(|update| update.value).collect::<Vec<f64>>()

@@ -499,10 +499,10 @@ open class LoomHostView: NSObject, LoomFocusHost, LoomMoving {
         next.owner = self
         self[keyPath: key] = next
         LoomHostMotion.follow(self)
-        LoomHostMotion.timeline.commit(at: now) {
+        LoomHostMotion.timeline.commit(at: now, timing: timing) {
             let along: LoomAnimationProperty = opacity != nil ? .opacity : start.positionX != 0 ? .positionX : .positionY
-            if opacity == nil { $0.set(next.layer, along == .positionX ? .positionY : .positionX, to: 0, timing: timing) }
-            $0.set(next.layer, along, to: opacity ?? 0, timing: timing) { [weak next] finished in
+            if opacity == nil { $0.set(next.layer, along == .positionX ? .positionY : .positionX, to: 0) }
+            $0.set(next.layer, along, to: opacity ?? 0) { [weak next] finished in
                 if let next, let owner = next.owner, owner[keyPath: key] === next { owner[keyPath: key] = nil }
                 completion?(finished)
             }

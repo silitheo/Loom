@@ -358,13 +358,12 @@ fn invalid_single_replacement_advances_the_original_and_preserves_completion_ord
     let mut out = Output::default();
     timeline.commit(0.0, &[move_to(layer, 10.0, linear(1.0), 1)], &mut out);
     assert!(out.updates.is_empty());
-    assert_eq!(out.models.len(), 1);
+    assert_eq!(timeline.model(layer, Property::PositionX), Some(10.0));
     let held = timeline.footprint();
     out.clear();
     timeline.commit(0.5, &[move_to(layer, f64::NAN, linear(1.0), 2)], &mut out);
     assert_eq!(timeline.presentation(layer, Property::PositionX), Some(5.0));
     assert_eq!(timeline.model(layer, Property::PositionX), Some(10.0));
-    assert!(out.models.is_empty());
     assert_eq!(out.completions, [Completion { token: 2, finished: false }]);
     out.clear();
     timeline.commit(1.0, &[move_to(layer, 3.0, linear(f64::INFINITY), 3)], &mut out);
@@ -1096,6 +1095,24 @@ fn a_removed_layer_cancels_each_move_once_and_refuses_later_ones() {
 }
 
 #[test]
+fn a_write_queued_before_detaching_cannot_change_the_retired_layer() {
+    let mut timeline = Timeline::new();
+    let old = timeline.make_layer(LayerState::default());
+    let mut out = Output::default();
+    let y = Property::PositionY;
+    timeline.commit(0., &[set(old, y, 5., Some(linear(1.)), 1)], &mut out);
+    let queued = set(old, y, 9., None, 2);
+    assert_eq!(timeline.model(old, y), Some(5.));
+    assert_eq!(timeline.presentation(old, y), Some(0.));
+    timeline.remove(old, &mut out);
+    assert!(!timeline.has_animations());
+    timeline.commit(1., &[queued], &mut out);
+    assert_eq!(out.completions, [cancelled(1), cancelled(2)]);
+    assert!(out.updates.is_empty());
+    assert_eq!(timeline.model(old, y), None);
+}
+
+#[test]
 fn a_new_target_waits_for_its_own_end_when_the_old_one_is_cancelled() {
     let mut timeline = Timeline::new();
     let layer = timeline.make_layer(LayerState::default());
@@ -1152,6 +1169,7 @@ fn a_removed_layer_stays_silent_after_its_place_is_taken() {
     let old = timeline.make_layer(LayerState::default());
     let mut out = Output::default();
     timeline.commit(0., &[set(old, Property::PositionY, 10., Some(linear(1.)), 1)], &mut out);
+    assert_eq!(timeline.model(old, Property::PositionY), Some(10.));
     timeline.remove(old, &mut out);
     assert!(!timeline.is_attached(old) && !timeline.has_animations());
     assert_eq!(out.completions, [cancelled(1)]);

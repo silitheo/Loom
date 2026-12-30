@@ -1,10 +1,11 @@
 import CLoomBridge
 import Foundation
 
+private let animate: UInt64 = 3
+
 private struct Change {
     let layer: LoomAnimationLayer
     let completion: ((Bool) -> Void)?
-    let isAnimated: Bool
     let start: Int
 }
 
@@ -45,18 +46,16 @@ private struct Clock {
 
     static func index(of place: UInt64) -> Int { Int(place & 0xffff_ffff) }
 
-    static func property(of word: UInt64) -> LoomAnimationProperty { word & 0xff == 0 ? .positionX : word & 0xff == 1 ? .positionY : .opacity }
-
     mutating func letGo(_ layer: LoomAnimationLayer, of timeline: LoomAnimationTimeline?) {
         if layer.running == 0, layer.timeline === timeline, let place = layer.place { held[Self.index(of: place)] = nil }
     }
 
     mutating func place(of layer: LoomAnimationLayer) -> UInt64 {
         if let place = layer.place { return place }
-        step([0, layer.model.positionX.bitPattern, layer.model.positionY.bitPattern, layer.model.opacity.bitPattern], changes: 0)
-        layer.place = reply[4]
-        if Self.index(of: reply[4]) == held.count { held.append(nil) }
-        return reply[4]
+        step([0, layer.presentation.positionX.bitPattern, layer.presentation.positionY.bitPattern, layer.presentation.opacity.bitPattern], changes: 0)
+        layer.place = reply[3]
+        if Self.index(of: reply[3]) == held.count { held.append(nil) }
+        return reply[3]
     }
 
     private mutating func token(for entry: Entry) -> UInt64 {
@@ -68,38 +67,40 @@ private struct Clock {
         return token
     }
 
-    mutating func commit(_ transaction: inout LoomAnimationTimeline.Transaction, at time: Double, to timeline: LoomAnimationTimeline) -> (Int, [(entry: Entry, success: Bool)]) {
+    mutating func commit(_ transaction: inout LoomAnimationTimeline.Transaction, at time: Double, to timeline: LoomAnimationTimeline) -> [(entry: Entry, success: Bool)] {
         transaction.words[1] = time.bitPattern
         transaction.words[2] = UInt64(transaction.changes.count)
+        let animated = transaction.words[0] == animate
         for change in transaction.changes {
             let layer = change.layer
-            if change.isAnimated || change.completion != nil {
-                transaction.words[change.start + 3] = token(for: (change.isAnimated ? layer : nil, change.completion))
+            if animated || change.completion != nil {
+                transaction.words[change.start + 3] = token(for: (animated ? layer : nil, change.completion))
             }
             guard layer.timeline === timeline else { continue }
             let place = place(of: layer)
             transaction.words[change.start] = place
             held[Self.index(of: place)] = layer
-            if change.isAnimated { layer.running += 1 }
+            if animated { layer.running += 1 }
         }
         step(transaction.words, changes: transaction.changes.count)
-        return (Int(reply[0]), takeFinished())
+        return takeFinished()
     }
 
     mutating func step(_ input: [UInt64], changes: Int) {
-        let capacity = 5 + 4 * running + 6 * changes
+        let capacity = 4 + 4 * (running + changes)
         if reply.count < capacity { reply = [UInt64](repeating: 0, count: max(capacity, 16)) }
         let answer = loom_clock_timeline_step(handle, input, input.count * 8, &reply, capacity * 8)
         precondition(answer == LOOM_BRIDGE_DONE, "the clock refused a call")
-        running = Int(reply[3])
-        for at in stride(from: 5 + 2 * Int(reply[0]), to: 5 + 2 * Int(reply[0] + reply[1]), by: 2) {
-            held[Int(reply[at] >> 8)]!.model[Self.property(of: reply[at])] = Double(bitPattern: reply[at + 1])
+        running = Int(reply[2])
+        for at in stride(from: 4, to: 4 + 2 * Int(reply[0]), by: 2) {
+            let property = LoomAnimationProperty(rawValue: reply[at] & 0xff)!
+            held[Int(reply[at] >> 8)]!.presentation.set(property, to: Double(bitPattern: reply[at + 1]))
         }
     }
 
     mutating func takeFinished() -> [(entry: Entry, success: Bool)] {
-        let first = 5 + 2 * Int(reply[0] + reply[1])
-        return (0 ..< Int(reply[2])).map {
+        let first = 4 + 2 * Int(reply[0])
+        return (0 ..< Int(reply[1])).map {
             let token = reply[first + 2 * $0]
             var entry: Entry = (nil, nil)
             swap(&entry, &entries[Int(token) - 1])
@@ -109,58 +110,49 @@ private struct Clock {
     }
 }
 
-public final class LoomAnimationTimeline {
-    public struct Transaction {
+package final class LoomAnimationTimeline {
+    package struct Transaction {
         fileprivate var changes: [Change] = []
         fileprivate var words: [UInt64] = [2, 0, 0]
 
-        public mutating func set(_ layer: LoomAnimationLayer, _ property: LoomAnimationProperty, to value: Double,
-                                 timing: LoomAnimationTiming? = nil, keyframes: [LoomAnimationKeyframe] = [],
-                                 segments: [StrokeKeyframes.Segment]? = nil,
+        package mutating func set(_ layer: LoomAnimationLayer, _ property: LoomAnimationProperty, to value: Double,
+                                 keyframes: (times: [Double], values: [Double])? = nil,
                                  completion: ((Bool) -> Void)? = nil) {
-            changes.append(Change(layer: layer, completion: completion, isAnimated: timing != nil, start: words.count))
-            let hasFrames = !keyframes.isEmpty || segments != nil
+            changes.append(Change(layer: layer, completion: completion, start: words.count))
             words.append(.max)
-            words.append(property == .positionX ? 0 : property == .positionY ? 1 : 2)
+            words.append(property.rawValue)
             words.append(value.bitPattern)
             words.append(0)
-            words.append((timing == nil ? 0 : 1) | (hasFrames ? 2 : 0) | (segments == nil ? 0 : 4))
-            if let timing { words.append(timing) }
-            guard hasFrames else { return }
-            words.append(UInt64(keyframes.count))
-            for frame in keyframes { words += [frame.time.bitPattern, frame.value.bitPattern] }
-            guard let segments else { return }
-            words.append(UInt64(segments.count))
-            for segment in segments {
-                guard case let .eased(e) = segment else { words += [segment == .hold ? 0 : 1, 0, 0, 0, 0]; continue }
-                words += [2, e.x1.bitPattern, e.y1.bitPattern, e.x2.bitPattern, e.y2.bitPattern]
+            let count = keyframes.map { max(0, min($0.times.count, $0.values.count) - 2) } ?? 0
+            words.append(UInt64(count))
+            if let keyframes, count > 0 {
+                for i in 1...count {
+                    words.append(keyframes.times[i].bitPattern)
+                    words.append(keyframes.values[i].bitPattern)
+                }
             }
         }
     }
 
-    private let render: ([LoomAnimationUpdate]) -> Void
     private var clock = Clock()
     private var released: [UInt64] = []
     private let releasing = NSLock()
-    private var shown: [LoomAnimationUpdate] = []
     private var delivering = false
     private var pending: [() -> Void] = []
 
-    public init(render: @escaping ([LoomAnimationUpdate]) -> Void = { _ in }) {
-        self.render = render
-    }
+    package init() {}
 
-    deinit { _ = loom_clock_timeline_free(clock.handle) }
+    deinit { _ = loom_bridge_free(clock.handle) }
 
-    public var hasAnimations: Bool { clock.running > 0 }
+    package var hasAnimations: Bool { clock.running > 0 }
     package var clockHandle: UInt64 { clock.handle }
     package var placesMade: Int { clock.held.count }
 
-    public func makeLayer(_ state: LoomLayerState = .init()) -> LoomAnimationLayer {
+    package func makeLayer(_ state: LoomLayerState = .init()) -> LoomAnimationLayer {
         LoomAnimationLayer(state, timeline: self)
     }
 
-    public func remove(_ layer: LoomAnimationLayer) {
+    package func remove(_ layer: LoomAnimationLayer) {
         guard layer.timeline === self else { return }
         layer.timeline = nil
         guard let place = layer.place else { return }
@@ -173,10 +165,12 @@ public final class LoomAnimationTimeline {
         if delivering { pending.append(deliver) } else { performDelivery(deliver) }
     }
 
-    public func commit(at time: Double, _ changes: (inout Transaction) -> Void) {
+    package func commit(at time: Double, timing: LoomAnimationTiming? = nil, _ changes: (inout Transaction) -> Void) {
         var transaction = Transaction()
         swap(&transaction, &clock.spare)
         transaction.words.reserveCapacity(15)
+        transaction.words[0] = timing == nil ? 2 : animate
+        if let timing { transaction.words.append(timing) }
         changes(&transaction)
         if delivering {
             pending.append { [transaction] in
@@ -188,10 +182,9 @@ public final class LoomAnimationTimeline {
         }
     }
 
-    public func advance(to time: Double) { commit(at: time) { _ in } }
+    package func advance(to time: Double) { commit(at: time) { _ in } }
 
-    func performDelivery(_ body: () -> Void) {
-        guard !delivering else { return body() }
+    private func performDelivery(_ body: () -> Void) {
         delivering = true
         body()
         var batch: [() -> Void] = []
@@ -213,23 +206,9 @@ public final class LoomAnimationTimeline {
         for place in dropped { clock.step([1, place], changes: 0) }
     }
 
-    private func show(_ updates: Int, of reply: [UInt64], on held: [LoomAnimationLayer?]) {
-        var batch: [LoomAnimationUpdate] = []
-        swap(&batch, &shown)
-        for at in stride(from: 5, to: 5 + 2 * updates, by: 2) {
-            let layer = held[Int(reply[at] >> 8)]!, property = Clock.property(of: reply[at]), value = Double(bitPattern: reply[at + 1])
-            layer.presentation[property] = value
-            batch.append(LoomAnimationUpdate(layer: layer, property: property, value: value))
-        }
-        render(batch)
-        batch.removeAll(keepingCapacity: true)
-        swap(&batch, &shown)
-    }
-
     private func applyNow(_ transaction: inout Transaction, at timestamp: Double) {
         giveBackDroppedPlaces()
-        let (updates, finished) = clock.commit(&transaction, at: timestamp, to: self)
-        if updates > 0 { show(updates, of: clock.reply, on: clock.held) }
+        let finished = clock.commit(&transaction, at: timestamp, to: self)
         for (entry, _) in finished {
             guard let layer = entry.layer, layer.timeline === self else { continue }
             layer.running -= 1

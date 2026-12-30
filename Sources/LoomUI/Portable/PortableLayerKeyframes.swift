@@ -25,14 +25,14 @@ final class LoomWindowCurves {
         for (kind, values) in channels where !values.isEmpty && values.allSatisfy({ $0 == values[0] }) {
             if kind != 2 && kind != 6 && values[0] != ([5, 7, 8].contains(kind) ? 1 : 0) { return nil }
         }
-        LoomHostMotion.timeline.commit(at: start) { transaction in
+        LoomHostMotion.timeline.commit(at: start, timing: timing) { transaction in
             for (kind, values) in channels where values.count == times.count && values.contains(where: { $0 != values[0] }) {
                 let key: LoomAnimationProperty = kind == 2 ? .opacity : kind == 1 ? .positionY : .positionX
                 var state = LoomLayerState()
-                state[key] = values[0]
+                state.set(key, to: values[0])
                 let curve = LoomHostMotion.timeline.makeLayer(state)
                 curves.append((curve, kind))
-                transaction.set(curve, key, to: values.last!, timing: timing, keyframes: zip(times, values).dropFirst().dropLast().map(LoomAnimationKeyframe.init))
+                transaction.set(curve, key, to: values.last!, keyframes: (times, values))
             }
         }
         if curves.isEmpty { return nil }

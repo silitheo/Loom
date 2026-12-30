@@ -3916,11 +3916,6 @@ extern "C" fn loom_clock_timeline_new() -> u64 {
     guard(0, clock::create)
 }
 
-#[unsafe(no_mangle)]
-extern "C" fn loom_clock_timeline_free(handle: u64) -> bool {
-    guard(false, || clock::destroy(handle))
-}
-
 border! {
     fill loom_clock_timeline_step = clock::step;
 }

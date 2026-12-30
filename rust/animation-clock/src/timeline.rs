@@ -119,14 +119,12 @@ pub struct Completion {
 #[derive(Debug, Default)]
 pub struct Output {
     pub updates: Vec<Update>,
-    pub models: Vec<Update>,
     pub completions: Vec<Completion>,
 }
 
 impl Output {
     pub fn clear(&mut self) {
         self.updates.clear();
-        self.models.clear();
         self.completions.clear();
     }
 }
@@ -387,7 +385,6 @@ impl Timeline {
         let from = start.unwrap_or_else(|| self.layers[layer].presentation[change.property.index()]);
         let to = change.property.constrained(change.destination);
         self.layers[layer].model[change.property.index()] = to;
-        out.models.push(Update { layer: change.layer, property: change.property, value: to });
         match change.timing {
             Some(timing) if timing.duration > 0.0 && (change.frames.as_ref().is_some_and(|frames| !frames.keyframes.is_empty()) || from != to) => {
                 let end = (now + (timing.delay + timing.duration)).next_down().next_down();
