@@ -1,0 +1,13 @@
+state wide = false
+on grow() { wide = !wide }
+VStack {
+    ScrollView {
+        Rect().fill(.red).frame(width: 40, height: 90)
+        VStack {
+            VStack {
+                Rect().fill(.blue).frame(width: wide ? 60 : 12, height: 12).animation(0.4)
+            }.frame(width: 80, height: 80).clip()
+            Rect().fill(.green).frame(width: 12, height: 12).animation(0.4)
+        }
+    }.frame(width: 200, height: 80)
+}

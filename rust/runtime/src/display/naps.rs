@@ -373,9 +373,12 @@ impl PageLayout {
     }
 
     pub(super) fn end_visit(&mut self, e: u32, visit: Visit, into: &mut Scene) {
+        let movers = &self.movers;
+        let moves = |mover| movers.motions.get(mover).is_some_and(|motion| motion.has_running_tracks());
         let rests = into.wake.is_none()
             && into.is_complete()
-            && into.commands.len() == visit.commands;
+            && into.commands.len() == visit.commands
+            && !movers.naps.now.movers[visit.nap.first as usize..].iter().any(moves);
         into.wake = match (into.wake, visit.wake) {
             (Some(a), Some(b)) => Some(a.min(b)),
             (a, b) => a.or(b),

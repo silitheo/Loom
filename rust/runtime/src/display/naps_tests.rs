@@ -293,6 +293,22 @@ fn culled_clipped_container_does_not_wake_forever_for_child_repeats() {
 }
 
 #[test]
+fn a_group_falls_asleep_only_after_the_parts_in_its_clip_have_moved() {
+    let bytes = bytes(include_str!("../../tests/fixtures/clipped-nap.txt"));
+    let mut pair = Pair::open(&bytes);
+    pair.go(Act::Do("grow"));
+    for _ in 0..40 {
+        pair.go(Act::Wheel(0, 0.1));
+    }
+    assert!(pair.quiet() > 0);
+    pair.go(Act::Do("grow"));
+    pair.rest(4);
+    for _ in 0..20 {
+        pair.go(Act::Wheel(0, 3.0));
+    }
+}
+
+#[test]
 fn offscreen_clipped_container_visited_for_spread_does_not_wake_for_child_repeats() {
     use crate::display::{Effects, effects::Shadow, theme::Ink};
 
