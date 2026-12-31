@@ -69,7 +69,8 @@ impl Scalar {
 
     fn allows_break(self, whitespace: bool, next: Option<&Self>) -> bool {
         if whitespace {
-            return !kept_space(self.value);
+            let held = self.value == 0x20 && next.is_some_and(|s| matches!(s.value, 0x21 | 0x3a | 0x3b | 0x3f));
+            return !kept_space(self.value) && !held;
         }
         if self.value == 0x2d && next.is_some_and(|s| (0x30..=0x39).contains(&s.value)) {
             return false;
@@ -115,6 +116,12 @@ pub fn prepare(
                 next += 1;
             }
             c.allowed = (breaks.get(next) == Some(&end)) as u8;
+        }
+        let at = (c.location - offset) as usize;
+        let lone = at > 0 && !matches!(units.get(at - 1), Some(0x20));
+        let marked = matches!(units.get((end - offset) as usize), Some(0x21 | 0x3a | 0x3b | 0x3f));
+        if i >= kept && c.allowed == 0 && units.get(at) == Some(&0x20) && c.length == 1 && lone && marked {
+            c.blank = 0;
         }
     }
     Some(tabs)
