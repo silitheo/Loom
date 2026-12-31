@@ -1,10 +1,6 @@
 use crate::number::{max, min};
 use crate::{Curve, CurveKind, Point, Preset, Rect, Size, Timing, directional_slide::DirectionalSlide};
 
-fn over(elapsed: f64, curve: Curve) -> bool {
-    elapsed >= curve.delay + curve.duration
-}
-
 fn played(mut curve: Curve) -> Curve {
     let duration = curve.playing_duration();
     if duration < f32::MAX as f64 {
@@ -220,7 +216,7 @@ impl<const N: usize> Span<N> {
         std::array::from_fn(|i| self.from[i] + (self.to[i] - self.from[i]) * p)
     }
     fn active(self, time: f64) -> bool {
-        !over(time - self.start, self.curve)
+        time < self.end()
     }
     fn end(self) -> f64 {
         self.start + self.curve.delay + self.curve.duration
@@ -296,7 +292,7 @@ impl Moving {
     }
     pub fn moves(&self, time: f64) -> bool {
         if let Some((at, c)) = self.exit {
-            return !over(time - at, c);
+            return time < at + c.delay + c.duration;
         }
         self.opacity.is_some_and(|s| s.active(time))
             || self.scale.is_some_and(|s| s.active(time))
