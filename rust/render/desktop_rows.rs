@@ -729,10 +729,10 @@ impl<'t> Laid<'t> {
         }
         offsets.push(request.text.len() as u32);
         let mut frames = Vec::with_capacity(links.len());
-        let mut headers = self.quotes.iter().flat_map(|quotes| quotes.link_headers(request));
+        let mut headers = self.quotes.iter().flat_map(|quotes| quotes.link_headers(request)).peekable();
         for link in links {
             if link.range.is_empty() {
-                frames.push(headers.find(|(target, _)| *target == link.target).map(|(_, frame)| frame));
+                frames.push(headers.next_if(|(target, _)| *target == link.target).map(|(_, frame)| frame));
                 continue;
             }
             let ends = (offsets.get(link.range.start), offsets.get(link.range.end));
@@ -1362,6 +1362,21 @@ pub(super) fn shape<'a>(
 #[cfg(all(test, feature = "capture"))]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_the_last_quote_on_a_line_has_a_header_link_frame() {
+        let source = r#"Text(spans: [
+            ["text": "one ", "quote": ["id": "a", "header": "First", "link": "first"]],
+            ["text": "two", "quote": ["id": "b", "header": "Second", "link": "second"]]
+        ])"#;
+        super::super::content_tests::run(source, false, |stage| {
+            stage.surface.accessibility = true;
+            stage.paint(1., &[]);
+            let mut host = super::super::DesktopMeasurer::new(1.);
+            let frames = stage.page.link_frames(0, &mut host).unwrap();
+            assert!(matches!(frames.as_slice(), [None, Some(_)]), "{frames:?}");
+        });
+    }
 
     #[test]
     fn a_line_as_wide_as_its_measured_width_does_not_break() {
