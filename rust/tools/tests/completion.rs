@@ -2081,3 +2081,30 @@ fn a_scene_offers_its_nodes_their_modifiers_and_its_library() {
         }
     }
 }
+
+#[test]
+fn an_edit_supersedes_a_module_diagnostic_waiting_to_be_sent() {
+    let mut client = Client::new(Host::default());
+    let root = std::env::temp_dir().canonicalize().unwrap();
+    let module = navigation::uri(&root.join("parts.loom"));
+    let page = navigation::uri(&root.join("main.loom"));
+    for (uri, text) in [
+        (&module, "component Tile() { Text(missing) }"),
+        (&page, "import \"./parts.loom\"\nTile()"),
+    ] {
+        let text = quote(text);
+        let params = format!(r#"{{"textDocument":{{"uri":"{uri}","version":1,"text":{text}}}}}"#);
+        client.message("", "textDocument/didOpen", &params);
+    }
+    let first = client.0.work().unwrap();
+    assert_eq!(first.field("params").string("uri"), Some(page.as_str()));
+    let params = format!(
+        r#"{{"textDocument":{{"uri":"{module}","version":2}},"contentChanges":[{{"text":"component Tile() {{ Text(\"ok\") }}"}}]}}"#
+    );
+    client.message("", "textDocument/didChange", &params);
+    let next = client.0.work().unwrap();
+    let report = next.field("params");
+    assert_eq!(report.string("uri"), Some(module.as_str()));
+    assert_eq!(report.integer("version"), Some(2));
+    assert!(report.field("diagnostics").as_list().unwrap().is_empty());
+}
