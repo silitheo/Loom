@@ -342,6 +342,8 @@ impl<M: Measurer> Pass<'_, M> {
                 for k in 0..laid.len() {
                     self.put(self.id(laid, k), axis, place, walk);
                 }
+                let old = self.rows(c).heights[i];
+                walk.y = start + self.held(row, old, walk.y - start);
                 self.rows_mut(c).heights[i] = stored(walk.y - start);
             } else {
                 walk.y += known(self.rows(c).heights[i], if estimate > 0.0 { estimate } else { DEFAULT_ROW });
@@ -365,6 +367,10 @@ impl<M: Measurer> Pass<'_, M> {
         } else if !walk.single {
             rows.invalidate_offsets();
         }
+    }
+
+    fn held(&self, row: u32, old: f64, height: f64) -> f64 {
+        if height < old && self.has_unbuilt_rows(row) { old } else { height }
     }
 
     fn realized_cross(&mut self, c: u32, axis: &Axis) -> f64 {
@@ -479,6 +485,7 @@ impl<M: Measurer> Pass<'_, M> {
                 height += main;
             }
             let old = self.rows(c).heights[i];
+            height = self.held(row, old, height);
             if height == known(old, estimate) {
                 self.rows_mut(c).heights[i] = stored(height);
             } else {

@@ -4789,6 +4789,8 @@ VStack(spacing: 0) {
 mod hit_tests;
 
 #[cfg(test)]
+mod nested_list_tests;
+#[cfg(test)]
 mod pin_tests;
 #[cfg(test)]
 mod stage;
