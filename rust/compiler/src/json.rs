@@ -340,7 +340,7 @@ pub fn encode(value: &Value) -> Option<String> {
     }
     let mut remaining = BYTE_LIMIT as isize;
     let mut nodes = NODE_LIMIT as isize;
-    if !admits(value, DEPTH_LIMIT as isize, true, &mut nodes, &mut remaining) {
+    if !admits(value, DEPTH_LIMIT, true, &mut nodes, &mut remaining) {
         return None;
     }
     let mut out = String::new();
@@ -370,8 +370,8 @@ fn flat_scalar_size(items: &[Value]) -> Option<usize> {
     Some(size)
 }
 
-fn admits(value: &Value, depth: isize, top: bool, nodes: &mut isize, remaining: &mut isize) -> bool {
-    if depth < 0 || *nodes <= 0 || *remaining <= 0 {
+fn admits(value: &Value, depth: usize, top: bool, nodes: &mut isize, remaining: &mut isize) -> bool {
+    if *nodes <= 0 || *remaining <= 0 {
         return false;
     }
     *nodes -= 1;
@@ -384,7 +384,7 @@ fn admits(value: &Value, depth: isize, top: bool, nodes: &mut isize, remaining: 
             *remaining >= 0
         }
         Value::List(items) => {
-            if items.len() as isize > *nodes {
+            if depth == 0 || items.len() as isize > *nodes {
                 return false;
             }
             if top && items.len() >= 32 && items.iter().all(|v| v.as_str().is_some()) {
@@ -400,7 +400,7 @@ fn admits(value: &Value, depth: isize, top: bool, nodes: &mut isize, remaining: 
             items.iter().all(|item| admits(item, depth - 1, false, nodes, remaining))
         }
         Value::Record(record) => {
-            if record.len() as isize > *nodes {
+            if depth == 0 || record.len() as isize > *nodes {
                 return false;
             }
             record.iter().all(|(key, item)| {
@@ -615,6 +615,33 @@ mod tests {
         assert_eq!(record.get("b"), Some(&Value::Int(1)));
         assert_eq!(record.get("a").and_then(Value::as_str), Some("é😀"));
         assert_eq!(read(br#"{"a":1,"a":2}"#, 10, 4, true), None);
+    }
+
+    #[test]
+    fn folded_json_counts_empty_containers_at_the_depth_limit() {
+        let libraries = crate::libraries::Libraries::standard();
+        let options = crate::Options {
+            trust: crate::Trust::App,
+            prelude: None,
+            libraries: &libraries,
+            resolver: None,
+            source_id: None,
+            lints: false,
+            pixels: false,
+        };
+        for leaf in ["[]", "[:]", "1"] {
+            for depth in [DEPTH_LIMIT - 1, DEPTH_LIMIT] {
+                let input = format!("{}{leaf}{}", "[".repeat(depth), "]".repeat(depth));
+                let source = format!("state text = jsonEncode({input})\nText(text ?? \"too deep\")");
+                let document = crate::compile(&source, &options).unwrap().document;
+                let encoded = &document.state[0].initial;
+                if depth == DEPTH_LIMIT && leaf != "1" {
+                    assert_eq!(encoded, &Value::Null, "{input}");
+                } else {
+                    assert!(parse(encoded.as_str().unwrap()).is_some(), "{input}");
+                }
+            }
+        }
     }
 
     #[test]
