@@ -515,6 +515,9 @@ fn stand_ins<'a>(
         .enumerate()
         .map(|(index, &span)| (7, index as f64, snapshot.str(span)))
         .chain(
+            (offered && flags & MENU != 0 && menu_click(flags, lost).is_none()).then_some((1, f64::NAN, "Menu")),
+        )
+        .chain(
             [(3, f64::NAN, "\u{2212}"), (2, f64::NAN, "+")]
                 .into_iter()
                 .filter(move |_| steps),
@@ -942,6 +945,24 @@ mod tests {
         assert_eq!(made(ADJUST | EDIT | RANGE, &[], true), []);
         assert_eq!(made(ADJUST | DISABLED, &["Expand"], true), []);
         assert_eq!(made(ADJUST, &["Expand"], false), []);
+    }
+
+    #[test]
+    fn a_row_that_is_pressed_keeps_its_menu_on_a_button_where_the_menu_action_is_lost() {
+        let made = |flags: u32, lost: bool| {
+            let row = single_snapshot((7, 0), sample_info(1, flags), "Proxy", "", "", &[]);
+            stand_ins(&row, &row.nodes[0], lost)
+                .map(|(code, _, name)| (code, name.to_owned()))
+                .collect::<Vec<_>>()
+        };
+        let menu = [(1, "Menu".to_owned())];
+        for other in [PRESS, FOCUS, PRESS | FOCUS] {
+            assert_eq!(made(MENU | REVEAL | other, true), menu);
+            assert_eq!(made(MENU | REVEAL | other, false), []);
+            assert_eq!(made(MENU | REVEAL | other | DISABLED, true), []);
+        }
+        assert_eq!(made(MENU | REVEAL, true), []);
+        assert_eq!(made(PRESS | REVEAL, true), []);
     }
 
     #[test]
