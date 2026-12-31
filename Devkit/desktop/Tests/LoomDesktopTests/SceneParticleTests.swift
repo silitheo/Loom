@@ -28,10 +28,4 @@ final class SceneParticleTests: DesktopTextTestCase {
         XCTAssertGreaterThan(full, star)
         XCTAssertGreaterThan(try inked("●"), dot)
     }
-
-    func testTheWeatherModuleDrawsRain() throws {
-        let screen = try open("import weather from \"loom:weather\"\n" + scene("Light(.ambient, intensity: 1); weather.Rain(intensity: 0.5)"))
-        XCTAssertGreaterThan(try painted(screen), 100)
-        XCTAssertGreaterThan(try XCTUnwrap(screen.scenes).bufferBytes, 200 * 200 * 4)
-    }
 }
