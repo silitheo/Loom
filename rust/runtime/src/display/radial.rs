@@ -660,26 +660,34 @@ mod tests {
         meter
     }
 
-    fn strokes(motion: &mut Motion, meter: Meter, time: f64) -> usize {
+    fn strokes(motion: &mut Motion, meter: Meter, time: f64) -> Vec<Mark> {
         let mut scene = crate::display::Scene::default();
         let disc = Frame { x: 10., y: 20., width: 44., height: 44. };
         let (model, spin_time, spins) = motion.sample(meter, 44., Grid::default(), Some(time), false);
         let (paint, theme) = (Paint::default(), Theme::standard(false));
         draw(model, spin_time, spins, &motion.icons(), motion.holes(), disc, &paint, &theme, Some(time), &mut scene.pen(7, 3));
-        scene.commands.iter().filter(|command| matches!(command.step, Step::Path { .. })).count()
+        drawn(&scene)
     }
 
     #[test]
-    fn a_ring_is_gone_as_soon_as_its_download_is_cancelled() {
+    fn a_cancelled_download_fades_the_ring_and_leaves_only_the_arrow() {
         let mut motion = Motion::default();
-        assert_eq!(strokes(&mut motion, download(), 0.), 2);
+        let arrow = strokes(&mut motion, download(), 0.);
+        assert_eq!(arrow.len(), 2);
         for time in [1., 1.2, 2.] {
             strokes(&mut motion, loading(0.5), time);
         }
-        assert_eq!(strokes(&mut motion, loading(0.5), 2.5), 3);
-        assert_eq!(strokes(&mut motion, download(), 3.), 2);
-        assert_eq!(strokes(&mut motion, download(), 3.1), 3);
-        assert_eq!(strokes(&mut motion, download(), 4.), 2);
+        let visible = strokes(&mut motion, loading(0.5), 2.5);
+        assert_eq!(visible.len(), 3);
+        assert_eq!(visible[2].alpha, 1.);
+        let cancelled = strokes(&mut motion, download(), 3.);
+        assert_eq!(cancelled.len(), 3);
+        assert_eq!(cancelled[2], visible[2]);
+        let end = motion.model.ring().alpha_track().unwrap().end();
+        let fading = strokes(&mut motion, download(), 3.1);
+        let ring = fading.last().unwrap();
+        assert!(ring.alpha > 0. && ring.alpha < visible[2].alpha);
+        assert_eq!(strokes(&mut motion, download(), end), arrow);
     }
 
     #[test]
@@ -688,10 +696,10 @@ mod tests {
         meter.clockwise = false;
         let mut motion = Motion::default();
         strokes(&mut motion, meter.clone(), 1.);
-        assert_eq!(strokes(&mut motion, meter.clone(), 2.), 3);
+        assert_eq!(strokes(&mut motion, meter.clone(), 2.).len(), 3);
         meter.state.progress = 1.;
         strokes(&mut motion, meter.clone(), 3.);
-        assert_eq!(strokes(&mut motion, meter, 4.), 2);
+        assert_eq!(strokes(&mut motion, meter, 4.).len(), 2);
     }
 
     #[test]
