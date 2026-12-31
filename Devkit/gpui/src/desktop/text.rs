@@ -1472,8 +1472,12 @@ const WORD_JOINER: &str = "\u{2060}";
 
 fn clean_line(text: &str) -> Cow<'_, str> {
     let has_filler = text.contains(HANGUL_FILLER);
-    if has_filler || text.bytes().any(|b| matches!(b, b'\n' | b'\r')) {
-        let line = text.replace(['\n', '\r'], " ");
+    let has_mark = text.contains(['\u{85}', '\u{2029}']);
+    if has_filler || has_mark || text.bytes().any(|b| matches!(b, b'\n' | b'\r' | 0x1c..=0x1e)) {
+        let mut line = text.replace(['\n', '\r', '\u{1c}', '\u{1d}', '\u{1e}'], " ");
+        if has_mark {
+            line = line.replace('\u{85}', "\u{ad}").replace('\u{2029}', WORD_JOINER);
+        }
         Cow::Owned(if has_filler { line.replace(HANGUL_FILLER, WORD_JOINER) } else { line })
     } else {
         Cow::Borrowed(text)
