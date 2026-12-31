@@ -764,6 +764,17 @@ fn font_and_ink_scale_with_the_size() {
 }
 
 #[test]
+fn a_line_that_ends_in_a_paragraph_mark_is_measured_whole() {
+    let head = "func w(t) = text.measure(t, 13).width";
+    let marked = ["a\u{2029}", "a\u{2029}bb\u{2029}c", "a\u{85}", "a\u{85}bb", "a\u{1c}", "a\u{1c}bb"];
+    let plain = ["a", "a\\nbb\\nc", "a", "a\\nbb", "a", "a\\nbb"];
+    let list = |texts: [&str; 6]| format!("[{}]", texts.map(|t| format!("w(\"{t}\")")).join(", "));
+    let (marked, plain) = (list(marked), list(plain));
+    let [marked, plain] = real(head, [&marked, &plain]);
+    assert_eq!(marked, plain);
+}
+
+#[test]
 fn font_records_are_read_like_on_the_mac() {
     let _guard = installed();
     let read = |words: &str, font: &str| {
