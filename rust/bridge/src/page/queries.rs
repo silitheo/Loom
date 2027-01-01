@@ -342,8 +342,6 @@ pub(super) fn answer(id: u64, live: &mut LivePage, request: &[Input<'_>], reason
                 w.floats(&[part.x, part.y, part.width, part.height])?;
                 return Some(w.0);
             }
-            [Input::Text("selectionCopy"), args @ ..] => return live.selection_copy(args),
-            [Input::Text("selectionKey"), Input::Bool(right)] => return live.step_selection(*right).map(|()| vec![1]),
             [Input::Text("selectionMenu")] => return live.selection_menu(),
             [Input::Text("textMenuAt"), x, y, look @ ..] => return live.text_menu(Point { x: number(*x)?, y: number(*y)? }, !look.is_empty()),
             _ => {}
@@ -356,6 +354,8 @@ pub(super) fn answer(id: u64, live: &mut LivePage, request: &[Input<'_>], reason
         return live.menu_on(*way, args);
     }
     match request {
+        [Input::Text("selectionCopy"), args @ ..] => return live.selection_copy(args),
+        [Input::Text("selectionKey"), Input::Bool(right)] => return live.step_selection(*right).map(|()| vec![1]),
         [Input::Text("markText")] => {
             live.clear_mark();
             return Some(vec![1]);

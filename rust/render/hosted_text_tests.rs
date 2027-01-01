@@ -415,7 +415,7 @@ fn a_copy_leaves_out_the_letters_under_a_closed_spoiler() {
         let source = format!(r#"Text(spans: [["text": "a "], ["text": "secret", "spoiler": true], ["text": " b"]]).selectable({way})"#);
         let (mut page, _) = words_page(&source);
         let at = inside(&mut page, 0, 0.01);
-        assert_eq!(select(&mut page, at, 4, None, None).unwrap().part(), "a secret b");
+        assert_eq!(select(&mut page, at, 3, None, None).unwrap().part(), "a secret b");
         assert_eq!(copied(&page), "a  b");
     }
 }
