@@ -22,6 +22,7 @@ const LOOK: i64 = 0;
 const DRAG: i64 = -1;
 const GROW: i64 = -2;
 const KEEP: i64 = -3;
+const SET: i64 = -4;
 
 pub(crate) fn union<T: Ord>(a: Range<T>, b: Range<T>) -> Range<T> {
     a.start.min(b.start)..a.end.max(b.end)
@@ -529,7 +530,9 @@ impl Selection {
         w.count(self.range.start)?;
         w.count(self.range.end)?;
         w.string(&self.spot.text)?;
-        w.count(self.others.iter().map(|other| other.range.len()).sum())?;
+        let reached: usize = self.others.iter().map(|other| other.range.len()).sum();
+        let backward = self.others.iter().any(|other| !other.range.is_empty() && other.spot.instance < self.spot.instance);
+        w.count(reached * 2 + usize::from(backward))?;
         Some(w.0)
     }
 }
@@ -713,10 +716,23 @@ impl LivePage {
 
     pub(super) fn select_at(&mut self, way: Input<'_>, ask: &[Input<'_>]) -> Option<Vec<u8>> {
         let id = super::row_ways::rows(&self.page, &[way])?.pop()??;
-        if let [] | [Input::Int(KEEP)] = ask {
-            let (s, snap) = self.selected()?;
-            let holds = if ask.is_empty() { s.identity == id } else { keeps(&snap, id, s.spot.instance) };
+        let asks = match *ask {
+            [] => Some(None),
+            [x, y] => Some(Some(Point { x: number(x)?, y: number(y)? })),
+            _ => None,
+        };
+        if let Some(under) = asks {
+            let (s, _) = self.selected()?;
+            let mut parts = s.parts().filter(|part| part.identity == id);
+            let holds = parts.any(|part| match under {
+                Some(p) => part.rects().iter().any(|&[x, y, width, height]| hit(p.x - x, p.y - y, width, height)),
+                None => part.identity == s.identity || !part.range.is_empty(),
+            });
             return if holds { s.answer(true) } else { None };
+        }
+        if let [Input::Int(KEEP)] = ask {
+            let (s, snap) = self.selected()?;
+            return if keeps(&snap, id, s.spot.instance) { s.answer(true) } else { None };
         }
         let &[Input::Int(mode), x, y, given, letters, ref page @ ..] = ask else { return None };
         let point = Point { x: number(x)?, y: number(y)? };
@@ -742,7 +758,7 @@ impl LivePage {
         if mode != LOOK && whole.is_none() { return None }
         let unit = match mode {
             LOOK => WORD,
-            GROW => CHARACTER,
+            GROW | SET => CHARACTER,
             clicks => find_text::unit(clicks as isize, whole == Some(Way::Whole)),
         };
         let spot = snap.layout.text_spot(snap.session, instance, point).ok()??;
@@ -763,6 +779,13 @@ impl LivePage {
                 Some(range)
             }
         };
+        if mode == SET {
+            s.range = given?;
+            s.anchor = s.range.clone();
+            let answer = s.answer(true);
+            self.selection = Some(s);
+            return answer;
+        }
         if mode == GROW {
             s.range = given?;
             let held = self.selection.as_mut().filter(|held| held.identity == id && held.range == s.range);
@@ -790,24 +813,7 @@ impl LivePage {
     pub(super) fn mark_asked(&mut self, id: InstanceId, mark: MarkedText, rects: Vec<Frame>) -> Option<()> {
         let snap = self.page.snapshot().ok()?;
         check(&mut self.selection, &snap, &self.metrics);
-        let range = mark.from as usize..mark.to as usize;
-        if self.selection.as_ref().is_none_or(|s| s.identity != id || s.range != range) {
-            self.selection = (|| {
-                let instance = snap.layout.mounted_instance(id)?;
-                selectable(&snap, instance)?;
-                let spot = snap.layout.text_spot(snap.session, instance, Point::default()).ok()??;
-                let mut s = Selection::new(spot, CHARACTER, false, &snap, &self.metrics)?;
-                if drawn_by_app(&snap, instance) {
-                    (s.tie, s.joins) = (Tie::Passed, false);
-                } else {
-                    s.place(&snap, &self.metrics)?;
-                }
-                s.spot.text.get(range.clone())?;
-                (s.anchor, s.range) = (range.clone(), range);
-                Some(s)
-            })();
-        }
-        let others = self.selection.iter().flat_map(|s| &s.others).filter(|other| !other.range.is_empty());
+        let others = self.selection.iter().filter(|s| s.identity == id).flat_map(|s| &s.others).filter(|other| !other.range.is_empty());
         let others = others.map(|other| {
             let (from, to) = (other.range.start as u32, other.range.end as u32);
             (other.identity, MarkedText { from, to, ..mark }, Vec::new())

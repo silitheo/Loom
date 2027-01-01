@@ -425,16 +425,21 @@ fn a_mark_of_the_app_is_the_selection_of_the_page() {
     let _guard = exclusive();
     let (mut page, _) = words_page(SEVERAL);
     let way = way_to(&page, loom_render::Kind::Text, 2);
-    let mark = |way: &[u8], from, to| vec![text("markText"), way.to_vec(), int(from), int(to), int(7)];
-    assert_eq!(observed(&page, &mark(&way, 0, 2)), Some(vec![1]));
+    let at = inside(&mut page, 2, 0.5);
+    assert_eq!(select_in(&mut page, 2, at, -4, Some(0..2), None).unwrap().part(), "tw");
     assert_eq!(copied(&page), "tw");
+    assert!(select_in(&mut page, 2, at, -4, Some(0..40), None).is_none());
     dragged_over(&mut page, (0, 0.01), (2, 0.99));
     let home = way_to(&page, loom_render::Kind::Text, 0);
-    assert_eq!(observed(&page, &mark(&home, 0, 3)), Some(vec![1]));
+    let mark = vec![text("markText"), home.clone(), int(0), int(3), int(7)];
+    assert_eq!(observed(&page, &mark), Some(vec![1]));
     assert_eq!(copied(&page), "one\ntwo");
     let held = observed(&page, &[text("markText"), home, list(&[])]).unwrap();
     assert_eq!(taken(&held).part(), "one");
-    assert!(observed(&page, &[text("markText"), way, list(&[])]).is_none());
+    assert!(observed(&page, &[text("markText"), way.clone(), list(&[])]).is_some());
+    let [_, _, width, height] = places(&mut page)[2];
+    let under = |x| observed(&page, &[text("markText"), way.clone(), list(&[num(x), num(height / 2.)])]).is_some();
+    assert_eq!([under(width / 2.), under(width + 90.)], [true, false]);
     observed(&page, &[text("markText")]).unwrap();
     assert_eq!(copied(&page), "");
 }
