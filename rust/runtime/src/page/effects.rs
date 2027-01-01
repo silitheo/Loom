@@ -8,6 +8,7 @@ pub fn draws(name: &str) -> bool {
 pub const MAX_SIDE: f64 = 4096.;
 pub const MAX_DISTANCE: f64 = 16384.;
 pub const MAX_DURATION: f64 = 60.;
+pub const PICTURE_WAIT: f64 = 1.;
 
 fn is_finite(rect: Frame) -> bool {
     [rect.x, rect.y, rect.width, rect.height].iter().all(|side| side.is_finite())
@@ -223,11 +224,16 @@ impl Running {
     pub fn flies(&self) -> bool {
         self.plan.flight.is_some()
     }
+
+    fn lasts(&self) -> Option<f64> {
+        if !self.awaiting_picture { Some(self.plan.duration) } else { draws(&self.name).then_some(PICTURE_WAIT) }
+    }
 }
 
 #[derive(Default)]
 pub(crate) struct Effects {
     pub(super) first_frame: bool,
+    pub(super) hosts_frames: bool,
     running: Vec<Running>,
     ended: Vec<u64>,
     thens: Vec<String>,
@@ -242,8 +248,9 @@ impl Effects {
     pub(crate) fn begin(&mut self, call: Call, plan: Option<Plan>, limit: usize, now: f64) {
         match plan.filter(|_| self.running.len() < limit) {
             Some(plan) => {
-                let awaiting_picture = !draws(&call.name);
-                let tint = call.options.tint.filter(|_| !awaiting_picture);
+                let is_drawn = draws(&call.name);
+                let awaiting_picture = !is_drawn || self.hosts_frames && plan.flight.is_some();
+                let tint = call.options.tint.filter(|_| is_drawn);
                 self.running.push(Running {
                     number: 0, name: call.name, plan, started: now, awaiting_picture, animated: false, then: call.options.then, tint,
                 });
@@ -275,7 +282,7 @@ impl Effects {
     }
 
     pub(crate) fn expire(&mut self, now: f64) {
-        self.end_where(|effect| !effect.awaiting_picture && now - effect.started >= effect.plan.duration);
+        self.end_where(|effect| effect.lasts().is_some_and(|time| now - effect.started >= time));
     }
 
     pub(crate) fn number(&mut self, mut begin: impl FnMut(&str, bool) -> u64, mut is_over: impl FnMut(u64) -> bool) {
@@ -306,12 +313,12 @@ impl Effects {
 
     pub(crate) fn moves(&self, renders_frames: bool) -> bool {
         !self.thens.is_empty() || self.running.iter().any(|effect| {
-            !effect.awaiting_picture && (effect.flies() || effect.animated || renders_frames && draws(&effect.name))
+            effect.flies() && draws(&effect.name) || !effect.awaiting_picture && (effect.flies() || effect.animated || renders_frames && draws(&effect.name))
         })
     }
 
     pub(crate) fn due(&self) -> Option<f64> {
-        self.running.iter().filter(|effect| !effect.awaiting_picture).map(|effect| effect.started + effect.plan.duration).reduce(f64::min)
+        self.running.iter().filter_map(|effect| Some(effect.started + effect.lasts()?)).reduce(f64::min)
     }
 }
 

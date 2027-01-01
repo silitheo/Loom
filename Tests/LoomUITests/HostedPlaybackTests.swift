@@ -588,7 +588,8 @@ final class MovingPicturePageTests: LoomUITestCase, LoomFrameSource {
     }
     func frames(_ key: String, first: Int, count: Int, step: Int, width: Int, height: Int, reply: @escaping @Sendable (LoomFrameBytes?) -> Void) {
         lock.withLock { for frame in 0..<count { _ = asked.insert("\(key) \(first + frame * step)") } }
-        reply(.init(rowBytes: width * 4, data: Array(repeating: 255, count: width * height * count * 4)))
+        let send = { @Sendable in reply(.init(rowBytes: width * 4, data: Array(repeating: 255, count: width * height * count * 4))) }
+        if key.hasPrefix("late") { DispatchQueue.main.asyncAfter(deadline: .now() + 0.3, execute: send) } else { send() }
     }
     func close(_ key: String) {}
 
@@ -645,6 +646,28 @@ final class MovingPicturePageTests: LoomUITestCase, LoomFrameSource {
         }
         XCTAssertEqual(logs[0], [["load 4", "end 3"], ["load 4"], ["failed "], ["load 4", "frame 2", "loop 3", "end 3", "failed "]])
         XCTAssertEqual(logs[1], logs[0])
+    }
+
+    func testAPictureThatIsReadyLateIsSeenOnItsWholeFlight() throws {
+        hold(LoomAccessibilityDisplay.reduceMotion, { false }) { LoomAccessibilityDisplay.reduceMotion = $0 }
+        let app = try open("""
+        import effects
+        state flies = false
+        state landed = false
+        on fly() { flies = true; effects.fly("frames:late:still", [20, 160, 8, 8], "end", ["then": "land"]) }
+        on land() { landed = true }
+        Spacer().frame(width: flies ? 9 : 8, height: 8).id("end")
+        """, direct: false)
+        keepWindow(app.platformView).orderFrontRegardless()
+        settle(app)
+        app.handle("fly")
+        var places: Set<CGFloat> = []
+        for _ in 0..<400 where app.value(of: "landed") == false {
+            for layer in pictures(in: app.platformView.layer) { places.insert(layer.convert(layer.bounds, to: app.platformView.layer).midY) }
+            RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.005))
+        }
+        XCTAssertEqual(app.value(of: "landed"), true)
+        XCTAssertGreaterThan(places.count, 3, "\(places)")
     }
 
     func testAMovingPictureRestsWhileNobodySeesItAndGoesWithItsRow() throws {

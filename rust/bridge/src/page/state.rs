@@ -1245,7 +1245,9 @@ pub(super) fn command(id: u64, handle: &PageHandle, asked: program::Asked<'_>) -
                         _ => return None,
                     };
                     let (now, wall) = if matches!(time, Input::Null) { (session.now(), None) } else { moment(time)? };
-                    if let &[Input::Int(13), batch_id, index] = list(input)? {
+                    if super::effects::hears(&live.page, live.surface.now, input) {
+                        super::effects::sync(&mut live.page);
+                    } else if let &[Input::Int(13), batch_id, index] = list(input)? {
                         let batch = find::<ScopeBatch>(integer::<u64>(batch_id)?)?;
                         let message = batch.messages.get(integer::<usize>(index)?)?;
                         if live.page.document_scope() == Some(&batch.scope) {

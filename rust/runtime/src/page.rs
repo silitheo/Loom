@@ -2812,6 +2812,7 @@ impl<'doc> Page<'doc> {
 
     fn begin_effects(&mut self, surface: Surface) {
         let limit = effects::limit(self.session.trust());
+        self.effects.hosts_frames = !surface.renders_frames;
         let mut budget = crate::vm::Budget::for_trust(self.session.trust());
         for call in self.session.take_overlays() {
             let is_full = call.name.is_empty() || self.effects.running().len() >= limit;

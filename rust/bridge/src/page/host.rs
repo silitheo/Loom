@@ -700,11 +700,6 @@ pub(crate) fn effect_instance(number: u64) -> u32 {
     EFFECT | number as u32
 }
 
-pub(super) fn effect_number(page: &Snapshot<'_, '_>, instance: u32) -> Option<u64> {
-    let effect = page.effects.iter().find(|effect| effect_instance(effect.number) == instance)?;
-    Some(effect.number)
-}
-
 fn effect_into(page: &Snapshot<'_, '_>, instance: u32, bytes: &mut Vec<u8>) -> Option<()> {
     let effect = page.effects.iter().find(|effect| effect_instance(effect.number) == instance)?;
     bytes.clear();

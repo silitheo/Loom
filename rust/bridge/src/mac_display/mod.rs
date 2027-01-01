@@ -3756,7 +3756,7 @@ impl Presenter {
         self.marks = marks;
         leaving.fill(scene, known, &slid, &mut tree, |view| labels.as_ref().is_some_and(|labels| labels.hands_exit(view)));
         let shield = (capture_end > 0).then_some(canvas);
-        let _ = effects::mount(s.effects, s.seconds, s.resources, shield, &mut tree, &mut reserve, &protected);
+        let _ = effects::mount(s.effects, s.frame_seconds, s.resources, shield, &mut tree, &mut reserve, &protected);
         recycle(&mut first_child);
         self.first_child = first_child;
         recycle(&mut all);

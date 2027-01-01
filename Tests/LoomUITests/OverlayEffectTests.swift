@@ -110,6 +110,8 @@ final class OverlayEffectTests: XCTestCase {
             XCTAssertEqual(played.layer.frame, CGRect(x: row.maxX - 14 - 40, y: row.midY - 40, width: 80, height: 80), "\(original)")
             XCTAssertEqual(played.played, 1)
             XCTAssertEqual(host.overlayEffectCount, 1)
+            drain()
+            XCTAssertEqual(host.overlayEffectCount, 1)
             played.finish?()
             drain()
             XCTAssertEqual(host.overlayEffectCount, 0)
@@ -191,36 +193,6 @@ final class OverlayEffectTests: XCTestCase {
         XCTAssertEqual(view.overlayEffectCount, 0, "the flying picture is removed on landing")
         XCTAssertNil(effect.layer.superlayer)
         XCTAssertTrue(view.runtime.value(of: "landed")?.isTruthy ?? false)
-    }
-
-    @MainActor func testPlayCentresTheEffectAtTheAnchorAndRemovesItWhenFinished() throws {
-        let document = try LoomCompiler.compile("""
-        import effects
-        state done = 0
-        on go() { effects.play("effect:9", "row", ["size": 80, "anchor": "trailing", "inset": 14, "then": "finished"]) }
-        on finished() { done += 1 }
-        ZStack(alignment: .topLeading) {
-            Rect().fill("blue").frame(width: 200, height: 30).offset(x: 10, y: 100).id("row")
-        }.frame(width: 300, height: 300)
-        """, trust: .app)
-        let view = LoomView(document: document, frame: NSRect(x: 0, y: 0, width: 300, height: 300), trust: .app, rendersInitially: false)
-        let effect = TestOverlayEffect()
-        view.overlayEffects = { _, _ in effect }
-        let clock = try XCTUnwrap(LoomTestAnimationClock(view: view, framesPerSecond: 60))
-        view.runtime.handle("go", [])
-        let row = view.rect(of: try XCTUnwrap(view.element(id: "row")))
-        XCTAssertEqual(effect.layer.frame, CGRect(x: row.maxX - 14 - 40, y: row.midY - 40, width: 80, height: 80))
-        XCTAssertEqual(effect.played, 1)
-        clock.advance()
-        XCTAssertEqual(view.overlayEffectCount, 1)
-        effect.finish?()
-        drain()
-        XCTAssertEqual(view.overlayEffectCount, 0)
-        XCTAssertEqual(view.runtime.value(of: "done")?.asInt, 1)
-        view.overlayEffects = nil
-        view.runtime.handle("go", [])
-        drain()
-        XCTAssertEqual(view.runtime.value(of: "done")?.asInt, 2, "without an effect the completion still arrives")
     }
 
     @MainActor func testAnEffectWithoutAFiniteSizeOrInsetKeepsItsDefaults() throws {

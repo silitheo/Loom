@@ -25,16 +25,28 @@ pub fn effect_seen(number: u64, has_ended: bool, has_failed: bool) {
     crate::reels::effect_note(number, if has_ended { crate::reels::ENDED } else { 0 } | if has_failed { crate::reels::FAILED } else { 0 });
 }
 
-pub(super) fn hears(page: &Page<'_>, value: Input<'_>) -> bool {
-    let Input::List([Input::Int(3), Input::Int(instance), Input::Int(36), Input::List([Input::Record(fields)])]) = value else { return false };
-    let Some(instance) = u32::try_from(*instance).ok().filter(|&instance| super::host::effect_instance(0) & instance == super::host::effect_instance(0)) else { return false };
-    let flags = match fields.iter().find(|field| field.0 == "event") {
-        Some((_, Input::Text("end"))) => crate::reels::ENDED,
-        Some((_, Input::Text("failed"))) => crate::reels::FAILED,
-        _ => 0,
+pub(super) fn hears(page: &Page<'_>, now: f64, value: Input<'_>) -> bool {
+    let number = |is_heard: &dyn Fn(u64) -> bool| page.snapshot().ok()?.effects.iter().map(|effect| effect.number).find(|&number| is_heard(number));
+    let (number, fields) = match value {
+        Input::List([Input::Int(3), Input::Int(instance), Input::Int(36), Input::List([Input::Record(fields)])]) => {
+            let Some(instance) = u32::try_from(*instance).ok().filter(|&instance| super::host::effect_instance(0) & instance == super::host::effect_instance(0)) else { return false };
+            (number(&|number| super::host::effect_instance(number) == instance), fields)
+        }
+        Input::List([Input::Int(3), Input::Null, Input::Int(36), Input::List([Input::Record(fields)]), Input::Int(identity)]) => {
+            let Some(number) = number(&|number| crate::mac_display::effects::identity(number) == *identity as u64) else { return false };
+            (Some(number), fields)
+        }
+        _ => return false,
     };
-    if let Some(number) = page.snapshot().ok().and_then(|snapshot| super::host::effect_number(&snapshot, instance)) {
-        crate::reels::effect_note(number, flags);
+    let Some(number) = number else { return true };
+    let event = fields.iter().find(|field| field.0 == "event").map(|field| field.1);
+    crate::reels::effect_note(number, match event {
+        Some(Input::Text("end")) => crate::reels::ENDED,
+        Some(Input::Text("failed")) => crate::reels::FAILED,
+        _ => 0,
+    });
+    if matches!(event, Some(Input::Text("load"))) {
+        crate::reels::picture_shown(number, now, None);
     }
     true
 }
@@ -205,14 +217,79 @@ mod tests {
 
     fn told(id: u64, instance: u32, event: &str) {
         let int = |n: i64| [&[3][..], &n.to_le_bytes()].concat();
+        heard(id, int(i64::from(instance)), event);
+    }
+
+    fn told_by_layer(id: u64, identity: u64, event: &str) {
+        use super::super::{stage::packet, step};
+        use loom_runtime::session::Input;
+        let fields = [("event", Input::Text(event))];
+        let layer = [Input::Int(3), Input::Null, Input::Int(36), Input::List(&[Input::Record(&fields)]), Input::Int(identity as i64)];
+        let request = packet(b"LPS1LPI1", &[Input::Text("send"), Input::Double(0.), Input::List(&layer)]);
+        let answer = step(id, Some(&request), Output::Advance);
+        assert_eq!(answer.state, crate::DONE);
+        crate::free(answer.id);
+    }
+
+    fn heard(id: u64, instance: Vec<u8>, event: &str) {
+        let int = |n: i64| [&[3][..], &n.to_le_bytes()].concat();
         let text = |s: &str| [&(s.len() as u32).to_le_bytes()[..], s.as_bytes()].concat();
         let list = |items: &[Vec<u8>]| [&[6][..], &(items.len() as u32).to_le_bytes(), &items.concat()].concat();
         let record = [&[7][..], &1u32.to_le_bytes(), &text("event"), &[5], &text(event)].concat();
-        let heard = list(&[int(3), int(i64::from(instance)), int(36), list(&[record])]);
+        let heard = list(&[int(3), instance, int(36), list(&[record])]);
         let mut packet = motion_tests::packet(None, None);
+        let now = find::<PageHandle>(id).unwrap().lock().unwrap().as_ref().unwrap().surface.now;
+        packet.splice(32..41, [&[4][..], &now.to_le_bytes()].concat());
         packet.truncate(packet.len() - 10);
         packet.extend([list(&[heard]), list(&[])].concat());
         assert_eq!(super::super::step(id, Some(&packet), Output::Advance).state, crate::DONE);
+    }
+
+    #[test]
+    fn a_flight_of_a_hosted_picture_starts_when_the_layer_has_it_and_waits_at_most_a_second() {
+        for by_layer in [false, true] {
+            let id = page();
+            let flight = at(id, 0., Some("fly"), false);
+            let number = flight.running[0].0;
+            let start = flight.running[0].2;
+            assert_eq!((flight.moves, flight.due), (true, 1.));
+            let waiting = at(id, 0.9, None, false);
+            assert_eq!((waiting.running[0].2, waiting.moves, waiting.counts[0]), (start, true, 0));
+            let tell = |event: &str| if by_layer {
+                told_by_layer(id, crate::mac_display::effects::identity(number), event);
+            } else {
+                told(id, super::super::host::effect_instance(number), event);
+            };
+            tell("frame");
+            assert_eq!(at(id, 0.95, None, false).running[0].2, start);
+            at(id, 0.96, None, false);
+            tell("load");
+            let begun = at(id, 1.2, None, false);
+            assert!(begun.moves && begun.running[0].2 != start && begun.due > 1.5);
+            tell("load");
+            assert_eq!(at(id, 1.3, None, false).due, begun.due);
+            assert_eq!(at(id, 2.5, None, false).counts[0], 1);
+            at(id, 3., Some("fly"), false);
+            assert_eq!(at(id, 3.9, None, false).counts[0], 1);
+            let unseen = at(id, 4., None, false);
+            assert_eq!((unseen.running.len(), unseen.counts[0], effect_count()), (0, 2, 0));
+            assert!(crate::free(id));
+        }
+    }
+
+    #[test]
+    fn the_mac_display_moves_a_flight_with_steps_that_only_bring_a_new_time() {
+        let id = page();
+        let handle = crate::mac_display::open().id;
+        let number = at(id, 0., Some("fly"), false).running[0].0;
+        let start = mounted(id, handle)[0].2;
+        told(id, super::super::host::effect_instance(number), "load");
+        let places = [0.1, 0.2, 0.3].map(|now| {
+            at(id, now, None, false);
+            mounted(id, handle)[0].2
+        });
+        assert!(places[0] != start && places[0] != places[1] && places[1] != places[2], "{start:?} {places:?}");
+        assert!(crate::free(id) && crate::free(handle));
     }
 
     #[test]
@@ -236,6 +313,7 @@ mod tests {
         let flight = at(id, 1., Some("fly"), false).running[1].clone();
         let flying = super::super::host::effect_instance(flight.0);
         assert_eq!(mounted(id, handle)[1], (flying, flight.1, flight.2, false));
+        told(id, flying, "load");
         told(id, flying, "end");
         told(id, instance, "end");
         let seen = at(id, 1.5, None, false);
@@ -494,6 +572,7 @@ mod tests {
         let (flight, _, frame, flies) = seen.running[1].clone();
         let start = seat(id, "start");
         assert_eq!((flies, seen.moves, [frame[0] + frame[2] / 2., frame[1] + frame[3] / 2.]), (true, true, [start[0] + start[2] / 2., start[1] + start[3] / 2.]));
+        told(id, super::super::host::effect_instance(flight), "load");
         assert!(!noted(id, played, 0) && !noted(id, flight, ENDED) && noted(id, played, ENDED));
         assert_eq!(effect_count(), 1);
         let seen = at(id, 1.5, None, false);
@@ -501,7 +580,7 @@ mod tests {
         let seen = at(id, 2., None, false);
         assert_eq!((seen.running.len(), seen.counts[0], effect_count(), seen.moves), (0, 2, 0, false));
         let rect = at(id, 3., Some("rect"), false);
-        assert_eq!((rect.running.len(), rect.due), (1, 3.2));
+        assert_eq!((rect.running.len(), rect.due), (1, 4.));
         assert!(noted(id, rect.running[0].0, FAILED) && noted(id, rect.running[0].0, 0));
         assert_eq!((at(id, 3.1, None, false).counts[0], effect_count()), (3, 0));
         let still = at(id, 4., Some("fly"), true);

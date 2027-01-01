@@ -4,6 +4,10 @@ use loom_runtime::{layout::tree::Kind, model::Frame, page::effects::Running};
 const MOUNT: u64 = 1 << 55;
 const MEDIA: u32 = 11;
 
+pub(crate) fn identity(number: u64) -> u64 {
+    MOUNT | number & (MOUNT - 1)
+}
+
 pub(super) fn mount(
     running: &[Running],
     now: f64,
@@ -24,7 +28,7 @@ pub(super) fn mount(
         shielded.set(true);
     }
     for effect in running.iter().filter(|effect| effect.number != 0) {
-        let identity = MOUNT | effect.number & (MOUNT - 1);
+        let identity = identity(effect.number);
         let (place, id) = reserve(identity, MEDIA)?;
         let mut style = Style { kind: MEDIA, flags: Kind::Media as u32, ..Style::default() };
         style.rect(effect.frame_at(now));
