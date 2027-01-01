@@ -19,7 +19,7 @@ let rendererDependencies: [Target.Dependency] = ["LoomApp", "CLoomBridge", "Loom
 let macDisplaySettings: [CSetting] = [.define("DEBUG", .when(configuration: .debug))]
 let package = Package(
     name: "Loom",
-    platforms: [.macOS(.v10_13), .iOS(.v15)],
+    platforms: [.macOS(.v10_15), .iOS(.v15)],
     products: [
         .library(name: "LoomApp", targets: ["LoomApp"]),
         .library(name: "LoomCore", targets: ["LoomCore"]),
